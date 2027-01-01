@@ -45,6 +45,12 @@ jobs:
           sdl2=$(ldd build/skyroads | awk '/libSDL2/ {print $3}')
           test -n "$sdl2"
           cp -L "$sdl2" dist/skyroads/lib/
+          # When the distro's SDL2 becomes sdl2-compat (Debian already has),
+          # it loads libSDL3 at RUNTIME, invisibly to ldd — same trap as
+          # issue #11 on Windows.  Bundle SDL3 whenever the runner has it;
+          # a no-op while SDL2 is still the classic library.
+          sdl3=$(ldconfig -p | awk '/libSDL3\.so\.0 /{print $NF; exit}')
+          if [ -n "$sdl3" ]; then cp -L "$sdl3" dist/skyroads/lib/; fi
           tar -czf "skyroads-linux-${{ matrix.arch }}.tar.gz" -C dist skyroads
       - uses: actions/upload-artifact@v4
         with:
