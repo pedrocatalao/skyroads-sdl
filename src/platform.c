@@ -1,5 +1,6 @@
 #include "platform.h"
 #include <stdlib.h>
+#include <string.h>
 #include <SDL.h>
 #include "font8.h"
 
@@ -271,6 +272,51 @@ static SDL_Keycode pad_key(Uint8 b) {
     }
 }
 
+/* Every input source holds keys in its OWN mask, and the game sees the OR
+ * of all of them (plat_keys).  Sharing one mask was a bug: the stick
+ * recentering while a shoulder was held released the shoulder's key —
+ * "accelerating stops on its own" while steering. */
+static unsigned padmask;                 /* pad buttons, from pad_hold[] */
+static unsigned axmask;                  /* left stick                   */
+static unsigned trigmask;                /* triggers                     */
+static unsigned pad_hold[SDL_CONTROLLER_BUTTON_MAX];  /* bit per button  */
+static int pad_ax[4], pad_trig[2];       /* stick/trigger held state     */
+
+static unsigned key_bit(SDL_Keycode k) {
+    switch (k) {
+    case SDLK_LEFT:  return K_LEFT;
+    case SDLK_RIGHT: return K_RIGHT;
+    case SDLK_UP:    return K_UP;
+    case SDLK_DOWN:  return K_DOWN;
+    case SDLK_SPACE: return K_SPACE;
+    case SDLK_ESCAPE: return K_ESC;
+    case SDLK_RETURN: return K_RET;
+    default:         return 0;
+    }
+}
+
+static void pad_lastch(SDL_Keycode k) {  /* the typed-char channel */
+    if (k == SDLK_ESCAPE) lastch = 27;
+    else if (k == SDLK_RETURN) lastch = 13;
+    else if (k == SDLK_UP)    lastch = 0x148;   /* menus navigate on the */
+    else if (k == SDLK_DOWN)  lastch = 0x150;   /* DOS extended codes    */
+    else if (k == SDLK_LEFT)  lastch = 0x14b;
+    else if (k == SDLK_RIGHT) lastch = 0x14d;
+    else if (k >= 32 && k < 127) lastch = (int)k;
+}
+
+static void pad_recompute(void) {
+    padmask = 0;
+    for (int i = 0; i < SDL_CONTROLLER_BUTTON_MAX; i++) padmask |= pad_hold[i];
+}
+
+static void pad_reset(void) {            /* whatever the pad held: let go */
+    memset(pad_hold, 0, sizeof pad_hold);
+    memset(pad_ax, 0, sizeof pad_ax);
+    memset(pad_trig, 0, sizeof pad_trig);
+    padmask = axmask = trigmask = 0;
+}
+
 static void pad_event(const SDL_Event *e) {
     switch (e->type) {
     case SDL_CONTROLLERDEVICEADDED: {
@@ -288,46 +334,49 @@ static void pad_event(const SDL_Event *e) {
                 SDL_GameControllerClose(pads[i]);
                 pads[i] = NULL;
             }
-        keymask = 0;                /* whatever it held is let go */
+        pad_reset();
         break;
     case SDL_CONTROLLERBUTTONDOWN:
     case SDL_CONTROLLERBUTTONUP: {
         int down = (e->type == SDL_CONTROLLERBUTTONDOWN);
+        Uint8 b = e->cbutton.button;
+        if (b >= SDL_CONTROLLER_BUTTON_MAX) break;
         /* The shoulders feed both input channels at once: gas/brake into
-         * the game's held-key mask, and the menu letters (X = edition
-         * switch, E = editor) as the typed character menus read.  The
-         * game ignores stray letters; menus ignore the mask. */
-        if (e->cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
-            if (down) { keymask |= K_UP;  lastch = 'e'; }
-            else        keymask &= ~K_UP;
+         * the held-key mask, and the menu letters (X = edition switch,
+         * E = editor) as the typed character menus read. */
+        if (b == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
+            pad_hold[b] = down ? K_UP : 0;
+            if (down) lastch = 'e';
+            pad_recompute();
             break;
         }
-        if (e->cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
-            if (down) { keymask |= K_DOWN; lastch = 'x'; }
-            else        keymask &= ~K_DOWN;
+        if (b == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
+            pad_hold[b] = down ? K_DOWN : 0;
+            if (down) lastch = 'x';
+            pad_recompute();
             break;
         }
-        SDL_Keycode k = pad_key(e->cbutton.button);
-        if (k) key_event(k, down);
+        SDL_Keycode k = pad_key(b);
+        if (!k) break;
+        pad_hold[b] = down ? key_bit(k) : 0;
+        pad_recompute();
+        if (down) pad_lastch(k);
         break;
     }
     case SDL_CONTROLLERAXISMOTION: {
         /* left stick -> arrows, triggers -> gas/brake; pressed past one
          * point and released short of another (on 12000 / off 8000) */
-        static int trig[2];         /* right=gas, left=brake, held */
         if (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ||
             e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {
             int t = (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) ? 0 : 1;
-            SDL_Keycode k = t ? SDLK_DOWN : SDLK_UP;
-            if (!trig[t] && e->caxis.value > 12000)
-                { trig[t] = 1; key_event(k, 1); }
-            else if (trig[t] && e->caxis.value < 8000)
-                { trig[t] = 0; key_event(k, 0); }
+            unsigned bit = t ? K_DOWN : K_UP;
+            if (!pad_trig[t] && e->caxis.value > 12000)
+                { pad_trig[t] = 1; trigmask |= bit; }
+            else if (pad_trig[t] && e->caxis.value < 8000)
+                { pad_trig[t] = 0; trigmask &= ~bit; }
             break;
         }
-        static int ax[4];           /* left right up down, held */
-        static const SDL_Keycode akey[4] =
-            { SDLK_LEFT, SDLK_RIGHT, SDLK_UP, SDLK_DOWN };
+        static const unsigned abit[4] = { K_LEFT, K_RIGHT, K_UP, K_DOWN };
         int v = e->caxis.value, idx = -1, on = 0;
         if (e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX)
             { idx = v < 0 ? 0 : 1; on = (v < -12000 || v > 12000); }
@@ -335,10 +384,14 @@ static void pad_event(const SDL_Event *e) {
             { idx = v < 0 ? 2 : 3; on = (v < -12000 || v > 12000); }
         else break;
         int off = (v > -8000 && v < 8000);
+        static const int achar[4] = { 0x14b, 0x14d, 0x148, 0x150 };
         for (int i = (idx & ~1); i <= (idx | 1); i++) {
             int want = (i == idx) ? on : 0;     /* opposite side released */
-            if (ax[i] && (off || !want)) { ax[i] = 0; key_event(akey[i], 0); }
-            else if (!ax[i] && want && i == idx) { ax[i] = 1; key_event(akey[i], 1); }
+            if (pad_ax[i] && (off || !want)) { pad_ax[i] = 0; axmask &= ~abit[i]; }
+            else if (!pad_ax[i] && want && i == idx) {
+                pad_ax[i] = 1; axmask |= abit[i];
+                lastch = achar[i];              /* menus see the arrow too */
+            }
         }
         break;
     }
@@ -371,7 +424,7 @@ int plat_pump(void) {
     return 1;
 }
 
-unsigned plat_keys(void) { return keymask; }
+unsigned plat_keys(void) { return keymask | padmask | axmask | trigmask; }
 int plat_getch(void) { int c = lastch; lastch = 0; return c; }
 
 /* SKYROADS_DUMP=<dir>: write a numbered PPM of each ~second of video.
