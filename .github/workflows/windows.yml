@@ -60,12 +60,18 @@ jobs:
           ldd build/skyroads.exe | grep -iv "system32" | awk '{print $3}' | sort -u | xargs -I{} cp {} dist/skyroads/
           # MSYS2's SDL2 is now sdl2-compat, which loads SDL3 at RUNTIME —
           # invisible to ldd (issue #11: "Failed loading SDL3 library").
-          # Ship SDL3.dll and its own deps whenever the shim is in play.
-          # (no ldd on the DLL itself: MSYS2's ldd loads its target to
-          # inspect it, which hangs on the arm64 runner; SDL3's MinGW deps
-          # are already covered by the exe's own ldd pass above)
+          # Ship SDL3.dll and its own non-system imports whenever the shim
+          # is in play.  (No ldd on DLLs: MSYS2's ldd loads its target and
+          # can hang.  The import list below comes from reading SDL3.dll's
+          # PE import table with objdump on both arches; on both, the only
+          # non-system import is libiconv — revisit if SDL3 grows more.)
           if [ -f "$MSYSTEM_PREFIX/bin/SDL3.dll" ]; then
             cp "$MSYSTEM_PREFIX/bin/SDL3.dll" dist/skyroads/
+            for dep in libiconv-2.dll; do
+              if [ -f "$MSYSTEM_PREFIX/bin/$dep" ]; then
+                cp "$MSYSTEM_PREFIX/bin/$dep" dist/skyroads/
+              fi
+            done
           fi
           cp -r data dist/skyroads/data
           cd dist && zip -r "../skyroads-windows-${{ matrix.arch }}.zip" skyroads
