@@ -58,6 +58,13 @@ jobs:
           cp build/skyroads.exe dist/skyroads/
           # bundle every non-system DLL the exe needs (SDL2 + MinGW runtime)
           ldd build/skyroads.exe | grep -iv "system32" | awk '{print $3}' | sort -u | xargs -I{} cp {} dist/skyroads/
+          # MSYS2's SDL2 is now sdl2-compat, which loads SDL3 at RUNTIME —
+          # invisible to ldd (issue #11: "Failed loading SDL3 library").
+          # Ship SDL3.dll and its own deps whenever the shim is in play.
+          if [ -f "$MSYSTEM_PREFIX/bin/SDL3.dll" ]; then
+            cp "$MSYSTEM_PREFIX/bin/SDL3.dll" dist/skyroads/
+            ldd "$MSYSTEM_PREFIX/bin/SDL3.dll" | grep -iv "system32" | awk '{print $3}' | sort -u | xargs -I{} cp -n {} dist/skyroads/ || true
+          fi
           cp -r data dist/skyroads/data
           cd dist && zip -r "../skyroads-windows-${{ matrix.arch }}.zip" skyroads
       - uses: actions/upload-artifact@v4
