@@ -128,7 +128,7 @@ cmake --build build --target skyroads
 | F10 | CRT effects on/off (scanlines, phosphor trails, smooth scaling) |
 | X | switch between SkyRoads and SkyRoads Xmas Special (main menu) |
 | E | open the track editor (main menu) |
-| Cmd-F | fullscreen |
+| F11 / Cmd-F / Ctrl-F / Alt-Enter | fullscreen |
 
 Game controllers work too (hot-plug, with rumble): left stick / d-pad
 steer, right trigger accelerates, left brakes, A/B jump and select in

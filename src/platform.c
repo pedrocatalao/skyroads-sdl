@@ -180,8 +180,12 @@ static void toggle_fullscreen(void) {
 }
 
 static void key_event(SDL_Keycode k, int down) {
+    /* fullscreen: F11, Cmd-F (mac), Ctrl-F and Alt-Enter (the Windows
+     * conventions — the GUI key is the Windows key there, which the OS
+     * steals, issue #11 follow-up) */
     if (down && (k == SDLK_F11 ||
-                 (k == SDLK_f && (SDL_GetModState() & KMOD_GUI)))) {
+                 (k == SDLK_f && (SDL_GetModState() & (KMOD_GUI | KMOD_CTRL))) ||
+                 (k == SDLK_RETURN && (SDL_GetModState() & KMOD_ALT)))) {
         toggle_fullscreen();
         return;
     }
