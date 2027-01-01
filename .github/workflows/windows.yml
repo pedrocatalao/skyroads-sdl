@@ -61,9 +61,11 @@ jobs:
           # MSYS2's SDL2 is now sdl2-compat, which loads SDL3 at RUNTIME —
           # invisible to ldd (issue #11: "Failed loading SDL3 library").
           # Ship SDL3.dll and its own deps whenever the shim is in play.
+          # (no ldd on the DLL itself: MSYS2's ldd loads its target to
+          # inspect it, which hangs on the arm64 runner; SDL3's MinGW deps
+          # are already covered by the exe's own ldd pass above)
           if [ -f "$MSYSTEM_PREFIX/bin/SDL3.dll" ]; then
             cp "$MSYSTEM_PREFIX/bin/SDL3.dll" dist/skyroads/
-            ldd "$MSYSTEM_PREFIX/bin/SDL3.dll" | grep -iv "system32" | awk '{print $3}' | sort -u | xargs -I{} cp -n {} dist/skyroads/ || true
           fi
           cp -r data dist/skyroads/data
           cd dist && zip -r "../skyroads-windows-${{ matrix.arch }}.zip" skyroads
