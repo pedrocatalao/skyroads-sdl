@@ -36,7 +36,8 @@ void plat_lock(void)   { if (audio_lock) SDL_LockMutex(audio_lock); }
 void plat_unlock(void) { if (audio_lock) SDL_UnlockMutex(audio_lock); }
 
 int plat_init(const char *title, int scale) {
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) return -1;
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER) != 0)
+        return -1;
     audio_lock = SDL_CreateMutex();
     win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                            VGA_W * scale, VGA_H * scale * 6 / 5,   /* 4:3 aspect (200->240) */
@@ -244,12 +245,124 @@ int plat_shift_down(void) { return (SDL_GetModState() & KMOD_SHIFT) != 0; }
 int plat_getch_ext(void) { return plat_getch(); }
 void plat_sleep(int ms)  { SDL_Delay((Uint32)ms); }
 
+/* Game controllers, read as the keyboard (the pinball-encore pattern):
+ * every button becomes the key it stands for, so the game — demo playback
+ * included — only ever knows keys.  Left stick gets hysteresis thresholds
+ * so resting near the edge doesn't flutter. */
+static SDL_GameController *pads[8];
+
+static SDL_Keycode pad_key(Uint8 b) {
+    switch (b) {
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  return SDLK_LEFT;
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return SDLK_RIGHT;
+    case SDL_CONTROLLER_BUTTON_DPAD_UP:    return SDLK_UP;
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN:  return SDLK_DOWN;
+    case SDL_CONTROLLER_BUTTON_A:          return SDLK_SPACE;   /* jump   */
+    case SDL_CONTROLLER_BUTTON_B:          return SDLK_SPACE;   /* jump too —
+        * no face button means Esc: only the dedicated Back button exits  */
+    case SDL_CONTROLLER_BUTTON_BACK:       return SDLK_ESCAPE;
+    case SDL_CONTROLLER_BUTTON_START:      return SDLK_RETURN;  /* select */
+    case SDL_CONTROLLER_BUTTON_Y:          return 'p';          /* pause  */
+    default:                               return 0;
+    }
+}
+
+static void pad_event(const SDL_Event *e) {
+    switch (e->type) {
+    case SDL_CONTROLLERDEVICEADDED: {
+        SDL_GameController *p = SDL_GameControllerOpen(e->cdevice.which);
+        if (!p) break;
+        for (int i = 0; i < 8; i++)
+            if (!pads[i]) { pads[i] = p; p = NULL; break; }
+        if (p) SDL_GameControllerClose(p);          /* ninth pad: really? */
+        break;
+    }
+    case SDL_CONTROLLERDEVICEREMOVED:
+        for (int i = 0; i < 8; i++)
+            if (pads[i] && SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(
+                               pads[i])) == e->cdevice.which) {
+                SDL_GameControllerClose(pads[i]);
+                pads[i] = NULL;
+            }
+        keymask = 0;                /* whatever it held is let go */
+        break;
+    case SDL_CONTROLLERBUTTONDOWN:
+    case SDL_CONTROLLERBUTTONUP: {
+        int down = (e->type == SDL_CONTROLLERBUTTONDOWN);
+        /* The shoulders feed both input channels at once: gas/brake into
+         * the game's held-key mask, and the menu letters (X = edition
+         * switch, E = editor) as the typed character menus read.  The
+         * game ignores stray letters; menus ignore the mask. */
+        if (e->cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) {
+            if (down) { keymask |= K_UP;  lastch = 'e'; }
+            else        keymask &= ~K_UP;
+            break;
+        }
+        if (e->cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) {
+            if (down) { keymask |= K_DOWN; lastch = 'x'; }
+            else        keymask &= ~K_DOWN;
+            break;
+        }
+        SDL_Keycode k = pad_key(e->cbutton.button);
+        if (k) key_event(k, down);
+        break;
+    }
+    case SDL_CONTROLLERAXISMOTION: {
+        /* left stick -> arrows, triggers -> gas/brake; pressed past one
+         * point and released short of another (on 12000 / off 8000) */
+        static int trig[2];         /* right=gas, left=brake, held */
+        if (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT ||
+            e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT) {
+            int t = (e->caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) ? 0 : 1;
+            SDL_Keycode k = t ? SDLK_DOWN : SDLK_UP;
+            if (!trig[t] && e->caxis.value > 12000)
+                { trig[t] = 1; key_event(k, 1); }
+            else if (trig[t] && e->caxis.value < 8000)
+                { trig[t] = 0; key_event(k, 0); }
+            break;
+        }
+        static int ax[4];           /* left right up down, held */
+        static const SDL_Keycode akey[4] =
+            { SDLK_LEFT, SDLK_RIGHT, SDLK_UP, SDLK_DOWN };
+        int v = e->caxis.value, idx = -1, on = 0;
+        if (e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTX)
+            { idx = v < 0 ? 0 : 1; on = (v < -12000 || v > 12000); }
+        else if (e->caxis.axis == SDL_CONTROLLER_AXIS_LEFTY)
+            { idx = v < 0 ? 2 : 3; on = (v < -12000 || v > 12000); }
+        else break;
+        int off = (v > -8000 && v < 8000);
+        for (int i = (idx & ~1); i <= (idx | 1); i++) {
+            int want = (i == idx) ? on : 0;     /* opposite side released */
+            if (ax[i] && (off || !want)) { ax[i] = 0; key_event(akey[i], 0); }
+            else if (!ax[i] && want && i == idx) { ax[i] = 1; key_event(akey[i], 1); }
+        }
+        break;
+    }
+    }
+}
+
+void plat_rumble(float low, float high, unsigned ms) {
+    /* a pulse at least as strong as this still running is left alone */
+    static float strength;
+    static Uint32 until;
+    Uint32 now = SDL_GetTicks();
+    float s = low > high ? low : high;
+    if (now < until && s < strength) return;
+    strength = s;
+    until = now + ms;
+    for (int i = 0; i < 8; i++)
+        if (pads[i])
+            SDL_GameControllerRumble(pads[i], (Uint16)(low * 0xffff),
+                                     (Uint16)(high * 0xffff), ms);
+}
+
 int plat_pump(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (e.type == SDL_QUIT) return 0;
         if (e.type == SDL_KEYDOWN) key_event(e.key.keysym.sym, 1);
         if (e.type == SDL_KEYUP) key_event(e.key.keysym.sym, 0);
+        pad_event(&e);
     }
     return 1;
 }

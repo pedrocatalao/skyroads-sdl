@@ -89,6 +89,7 @@ static void controls_menu(void) {                  /* intro.c:548 */
         }
         switch (mgetch()) {
         case KEY_ESC: goto end;
+        case ' ':  /* gamepad A selects too */
         case KEY_RET:
             if (cur <= 2) cfg.control_device = cur;
             else cfg.silence = cur - 3;
@@ -332,6 +333,7 @@ duint main_menu(duint draw) {                      /* intro.c:622 */
             fade(menu_palette, 0, FADE_TIME);
             ret = MM_EDIT;
             goto end;
+        case ' ':  /* gamepad A selects too */
         case KEY_RET:
             fade(menu_palette, 0, FADE_TIME);
             if (!i) goto end;
@@ -398,6 +400,7 @@ duint gomenu(void) {                               /* intro.c:748 */
         case KEY_UP:    if (Cur) Cur--; break;
         case KEY_DOWN:  Cur++; break;
         case KEY_ESC:   ret = 1; goto end;
+        case ' ':  /* gamepad A selects too */
         case KEY_RET:   ret = 0; goto end;
         }
     }
