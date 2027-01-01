@@ -130,6 +130,12 @@ cmake --build build --target skyroads
 | E | open the track editor (main menu) |
 | Cmd-F | fullscreen |
 
+Game controllers work too (hot-plug, with rumble): left stick / d-pad
+steer, right trigger accelerates, left brakes, A/B jump and select in
+menus, Y pauses, Start is Enter, Back aborts. On the main menu the
+shoulders are shortcuts: left switches Xmas/classic, right opens the
+editor (in-game they double as brake/gas).
+
 ## What's in this repo
 
 - `src/` — the port:
@@ -160,9 +166,9 @@ are welcome as [issues](https://github.com/pedrocatalao/skyroads-sdl/issues).
   (least fuel / oxygen used)
 - **More visual effects** — building on the CRT mode (scanlines and
   blur trails are in already)
-- **Gamepad support**
 - **High-resolution road rendering** — regenerating the renderer's
   perspective geometry at 2–4× (the original art stays pixel-perfect)
+
 ## Troubleshooting
 
 - **"required data file … not found"** — the path you gave `make_mac.sh` must

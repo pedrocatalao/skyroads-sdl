@@ -97,3 +97,4 @@ void sbdma(const uint8_t *buf, uint32_t len, duint smprate) { (void)buf; (void)l
 void sbstop(void) {}
 
 void plat_osd(const char *msg) { (void)msg; }
+void plat_rumble(float low, float high, unsigned ms) { (void)low; (void)high; (void)ms; }

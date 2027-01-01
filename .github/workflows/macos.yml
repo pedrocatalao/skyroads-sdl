@@ -14,7 +14,7 @@ permissions:
 jobs:
   build:
     name: macOS (universal .app)
-    runs-on: macos-14
+    runs-on: macos-latest   # pinned macos-14 got retired and fast-cancelled jobs
     steps:
       - uses: actions/checkout@v4
       - name: Cache game data

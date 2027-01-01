@@ -78,6 +78,11 @@ void   plat_unlock(void){ if(H && H->unlock) H->unlock(); }
 double plat_now(void){ return H->now(); }
 void   plat_tick_update(void){ Time=(duint)((plat_now()-tick_origin)*TICK_HZ); }
 void   plat_osd(const char *msg){ H->log(msg); }
+/* Haptics don't cross the core boundary yet: dxm_host has no rumble entry,
+ * and appending one is an ABI change the shell must make first (the shell
+ * allocates the struct).  No-op until a coordinated contract bump. */
+void   plat_rumble(float low, float high, unsigned ms)
+       { (void)low; (void)high; (void)ms; }
 const char *plat_pref_path(void){ return H->pref_dir; }
 const char *plat_base_path(void){ return H->data_dir; }
 

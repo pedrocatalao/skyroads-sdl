@@ -309,6 +309,15 @@ void sbstop(void);
 static void gen_sound_fx(enum sfx nr)
 {
     sound_fx_time=Time;
+    /* gamepad haptics ride the 1993 sound-design moments (not gated by
+     * cfg.silence — muting audio shouldn't mute the hands) */
+    switch (nr) {
+    case EXPLOSION_SFX: plat_rumble(1.0f, 1.0f, 350); break;
+    case BOUNCE_SFX:    plat_rumble(0.7f, 0.6f, 110); break;
+    case PUSH_SFX:      plat_rumble(0.45f, 0.2f, 70); break;
+    case FUELOUT_SFX:   plat_rumble(0.6f, 0.35f, 200); break;
+    case SUPPLIES_SFX:  plat_rumble(0.3f, 0.5f, 60); break;
+    }
     if (cfg.silence) return;
     /* game.c gen_sound_fx: Sample_Seg = sfx.snd, u16 index[6] header of
      * offsets; sample = [SB time-constant byte][8-bit unsigned PCM] */
