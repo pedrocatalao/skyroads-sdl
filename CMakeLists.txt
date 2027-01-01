@@ -99,6 +99,11 @@ target_include_directories(asset_test PRIVATE src)
 target_link_libraries(asset_test PRIVATE SDL2::SDL2)
 
 add_executable(skyroads ${GAME_SRC} src/platform.c src/main.c)
+if(WIN32)
+    # GUI subsystem: no blank console window behind the game (MinGW's crt
+    # still calls plain main()).  Issue #11 follow-up.
+    set_target_properties(skyroads PROPERTIES WIN32_EXECUTABLE TRUE)
+endif()
 target_include_directories(skyroads PRIVATE src)
 target_link_libraries(skyroads PRIVATE SDL2::SDL2 m)
 if(UNIX AND NOT APPLE)
